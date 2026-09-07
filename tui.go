@@ -86,6 +86,12 @@ type model struct {
 	cursorCol int
 	cursorRow int
 
+	// showDetached expands the detached tmux block into its full
+	// session/window/pane listing. collapsed by default to a single
+	// summary row — detached sessions accumulate and would otherwise
+	// crowd out the spaces grid and lyrics viewport.
+	showDetached bool
+
 	width  int
 	height int
 	err    error
@@ -132,6 +138,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "q" || msg.String() == "ctrl+c" {
 		return m, tea.Quit
+	}
+	// detached listing is modal: 'd' toggles it open, 'd' or escape closes.
+	// handled before the empty-data guard so it works on a bare screen.
+	if msg.String() == "d" {
+		m.showDetached = !m.showDetached
+		return m, nil
+	}
+	if msg.String() == "esc" {
+		m.showDetached = false
+		return m, nil
 	}
 	if len(m.displayGroups) == 0 {
 		return m, nil

@@ -112,7 +112,11 @@ func (m model) View() string {
 	}
 
 	if len(m.detachedTmux) > 0 {
-		top.WriteString(renderTmuxSessions(m.detachedTmux, "detached", m.nvimBuffers, m.productivePanePIDs))
+		if m.showDetached {
+			top.WriteString(renderTmuxSessions(m.detachedTmux, "detached", m.nvimBuffers, m.productivePanePIDs))
+		} else {
+			top.WriteString(renderDetachedSummary(m.detachedTmux))
+		}
 	}
 
 	nowPlayingDisplay := m.playingMeta.DisplayString()
@@ -153,7 +157,7 @@ func (m model) View() string {
 		}
 	}
 
-	bottom := "\n" + pad + renderHelp(numDisplays > 1) + "\n"
+	bottom := "\n" + pad + renderHelp(numDisplays > 1, len(m.detachedTmux) > 0, m.showDetached) + "\n"
 
 	topStr := top.String()
 
@@ -421,7 +425,7 @@ func renderWindows(windows []Window, maxTitleLen int, productiveActivity map[str
 
 // -- helpers --
 
-func renderHelp(multiDisplay bool) string {
+func renderHelp(multiDisplay bool, hasDetached bool, detachedOpen bool) string {
 	binds := []struct{ key, desc string }{
 		{"q", "quit"},
 		{"j/k", "navigate"},
@@ -430,6 +434,13 @@ func renderHelp(multiDisplay bool) string {
 		binds = append(binds, struct{ key, desc string }{"h/l", "display"})
 	}
 	binds = append(binds, struct{ key, desc string }{"enter", "focus"})
+	if hasDetached {
+		desc := "detached"
+		if detachedOpen {
+			desc = "hide detached"
+		}
+		binds = append(binds, struct{ key, desc string }{"d", desc})
+	}
 
 	var parts []string
 	for _, b := range binds {
@@ -612,6 +623,22 @@ func formatHistorySize(lines int) string {
 		return fmt.Sprintf("%.1fk", float64(lines)/1000)
 	}
 	return fmt.Sprintf("%dk", lines/1000)
+}
+
+// renderDetachedSummary collapses the detached tmux block into one row
+// reading "detached (sessions | windows)". this is the resting state —
+// the full listing is behind the 'd' toggle, so a machine with a dozen
+// abandoned sessions doesn't push the lyrics viewport off the screen.
+func renderDetachedSummary(panes []TmuxPane) string {
+	if len(panes) == 0 {
+		return ""
+	}
+	sessions := groupPanesBySession(panes)
+	windowCount := 0
+	for _, session := range sessions {
+		windowCount += len(session.windows)
+	}
+	return "\n" + dimStyle.Render(fmt.Sprintf("detached (%d | %d)", len(sessions), windowCount)) + "\n"
 }
 
 // renderTmuxSessions renders tmux panes grouped by session with staleness
