@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -143,13 +144,7 @@ func runPlaying(args ...string) ([]byte, bool) {
 	if _, err := os.Stat(script); err != nil {
 		return nil, false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, script, args...).Output()
-	if err != nil {
-		return nil, false
-	}
-	return out, true
+	return runWithTimeout(2*time.Second, script, args...)
 }
 
 // terminal emulator app names as reported by macOS / yabai
@@ -535,4 +530,27 @@ func fetchAll() fetchResult {
 		nvimSessions:       capture.Sessions,
 		playingMeta:        playingMeta,
 	}
+}
+
+// runWithTimeout runs a script and gives up on it after timeout, taking
+// everything the script started down with it. the script runs in a process
+// group of its own and the timeout kills the whole group: killing only the
+// shell (exec.CommandContext's default) left `playing`'s osascript alive for
+// its own two minute applescript timeout whenever spotify hung, and Output
+// kept waiting on the pipe that orphan still held (2026-12-03: ~60 alive at
+// once, ~1 GB). WaitDelay is the backstop if a child escapes the group.
+func runWithTimeout(timeout time.Duration, script string, args ...string) ([]byte, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	command := exec.CommandContext(ctx, script, args...)
+	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	command.Cancel = func() error {
+		return syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
+	}
+	command.WaitDelay = 500 * time.Millisecond
+	out, err := command.Output()
+	if err != nil {
+		return nil, false
+	}
+	return out, true
 }
